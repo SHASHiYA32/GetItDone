@@ -19,8 +19,10 @@ const quality = pick("grade", "Material grade", [
 ]);
 const urgent = yes("urgent", "Is it urgent (within 24 hours)?", { labour: 1500 });
 
+// LKR for each extra hour, by category
+const HOURLY: Record<string, number> = { electrical: 1500, plumbing: 1500, construction: 2500, painting: 1200, carpentry: 1300, ac: 1800, maintenance: 1000 };
 const s = (id: string, category: string, name: string, labour: number, material: number, minutes: number, questions: Question[]): Service =>
-  ({ id, category, name, labour, material, minutes, questions });
+  ({ id, category, name, labour, material, minutes, questions, hourly: HOURLY[category] });
 
 export const CATEGORIES = [
   { id: "electrical", name: "Electrical", blurb: "Wiring, repairs, lights and fans" },

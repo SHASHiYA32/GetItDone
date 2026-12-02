@@ -8,7 +8,7 @@ const csp = [
   "font-src 'self'",
   `connect-src 'self' ${supabase}${dev ? " ws:" : ""}`,
   "frame-ancestors 'none'", "base-uri 'self'", "object-src 'none'", "worker-src 'self'", "manifest-src 'self'",
-  "form-action 'self' https://sandbox.payhere.lk https://www.payhere.lk",
+  "form-action 'self'",
 ].join("; ");
 
 export default {

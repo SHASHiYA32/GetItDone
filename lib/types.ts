@@ -12,9 +12,11 @@ export interface Question {
 }
 export interface Service {
   id: string; category: string; name: string; labour: number; material: number; minutes: number; questions: Question[];
+  /** Charge for each hour beyond the estimated time */
+  hourly: number;
 }
 export type Answers = Record<string, number | string | boolean>;
-export interface Estimate { lines: { label: string; amount: number }[]; total: number; hours: number; km: number }
+export interface Estimate { lines: { label: string; amount: number }[]; total: number; hours: number; km: number; hourlyRate?: number }
 
 export interface User {
   id: string; role: Role; name: string; phone: string | null; email: string | null;
@@ -40,6 +42,8 @@ export interface Booking {
   cancelFee: number; tip: number; extraAmount: number; extraReason: string;
   extraStatus: "pending" | "approved" | "declined" | null; photos: string[]; donePhotos: string[];
   paymentMethod: PaymentMethod; paidAt: string | null;
+  /** Work timer. timerFrom is null while paused. */
+  workStartedAt: string | null; timerFrom: string | null; workedSeconds: number; overtimeHours: number; overtimeAmount: number;
 }
 export interface Message { id: string; bookingId: string; senderId: string; body: string; createdAt: string }
 export interface Review { id: string; bookingId: string; workerId: string; author: string; rating: number; comment: string; createdAt: string }

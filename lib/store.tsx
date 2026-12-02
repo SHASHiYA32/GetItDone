@@ -10,7 +10,7 @@ import type { Args, Role, State } from "./types.ts";
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL, KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 export const DEMO = !URL_ || !KEY;
 const sb: SupabaseClient | null = DEMO ? null : createClient(URL_!, KEY!);
-const STORE = "getitdone-demo-v2";
+const STORE = "getitdone-demo-v3";
 
 interface Api {
   state: State | null; offline: boolean;
@@ -20,6 +20,8 @@ interface Api {
   signOut: () => Promise<void>; pickDemo: (userId: string) => void; resetDemo: () => void;
   upload: (file: File) => Promise<string | null>; fileUrl: (path: string) => Promise<string | null>;
   payByCard: (bookingId: string) => Promise<boolean>;
+  /** Asks the server whether Stripe already has the money for this job. */
+  checkPayment: (bookingId: string) => Promise<boolean>;
   mfa: { start: () => Promise<{ factorId: string; qr: string | null; secret: string | null } | null>; verify: (factorId: string, code: string) => Promise<boolean> };
 }
 const Ctx = createContext<Api | null>(null);
@@ -37,6 +39,14 @@ const shrink = (file: File) => new Promise<string>((resolve, reject) => {
   img.onerror = () => reject(new Error("That image could not be read"));
   img.src = src;
 });
+
+async function checkout(bookingId: string, checkOnly = false): Promise<{ url?: string; paid?: boolean }> {
+  const token = (await sb!.auth.getSession()).data.session?.access_token;
+  const res = await fetch("/api/payments/checkout", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ bookingId, checkOnly }) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
 
 export function Provider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State | null>(null);
@@ -152,17 +162,21 @@ export function Provider({ children }: { children: ReactNode }) {
       const { data } = await sb.storage.from("private").createSignedUrl(path, 300);
       return data?.signedUrl ?? null;
     },
-    // Hands the customer to PayHere's own page. Card details never touch this app.
+    // Hands the customer to Stripe's own page. Card details never touch this app.
     payByCard: async (bookingId) => {
       try {
-        const token = (await sb!.auth.getSession()).data.session?.access_token;
-        const res = await fetch("/api/payments/checkout", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ bookingId }) });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
-        const form = Object.assign(document.createElement("form"), { method: "POST", action: data.action });
-        for (const [name, value] of Object.entries(data.fields)) form.append(Object.assign(document.createElement("input"), { type: "hidden", name, value }));
-        document.body.append(form); form.submit(); return true;
+        const data = await checkout(bookingId);
+        // Already paid earlier: record it instead of charging again
+        if (data.paid) { await refresh(); sileo.success({ title: "Payment received" }); }
+        else window.location.assign(data.url!);
+        return true;
       } catch (e) { showError(e); return false; }
+    },
+    checkPayment: async (bookingId) => {
+      try {
+        if (!(await checkout(bookingId, true)).paid) return false;
+        await refresh(); sileo.success({ title: "Payment received" }); return true;
+      } catch { return false; } // a background check stays quiet. Tapping Pay shows any problem.
     },
     mfa: {
       start: async () => {

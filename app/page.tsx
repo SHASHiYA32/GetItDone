@@ -78,7 +78,7 @@ export default function Landing() {
         <h2>Paying for a job</h2>
         <div className="two">
           <article><Banknote /><h3>Cash</h3><p>Pay the worker when the work is done. The platform commission is recorded on the worker’s account, and they pay it by bank transfer.</p></article>
-          <article><CreditCard /><h3>Card</h3><p>Confirm the work, then pay on PayHere’s secure page. GetItDone never sees your card number. The worker’s share is credited to them.</p></article>
+          <article><CreditCard /><h3>Card</h3><p>Confirm the work, then pay on Stripe’s secure page. GetItDone never sees your card number. The worker’s share is credited to them.</p></article>
         </div>
       </section>
 

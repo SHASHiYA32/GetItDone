@@ -1,5 +1,5 @@
 // Sample-data backend used when Supabase keys are not set. Same rules as supabase/schema.sql.
-import { calcEstimate, COMMISSION, distanceKm } from "./pricing.ts";
+import { calcEstimate, COMMISSION, distanceKm, overtime } from "./pricing.ts";
 import type { Answers, Args, Booking, State, Status, User, Worker } from "./types.ts";
 
 export type DB = Omit<State, "me" | "mfaRequired">;
@@ -8,7 +8,7 @@ export const CANCEL_FEE = 50;
 export const MAX_CANCELS = 6;
 /** A worker who owes this much commission cannot take new jobs until they pay. */
 export const OWE_LIMIT = 5000;
-export const jobValue = (b: Booking) => b.estimate.total + (b.extraStatus === "approved" ? b.extraAmount : 0);
+export const jobValue = (b: Booking) => b.estimate.total + (b.extraStatus === "approved" ? b.extraAmount : 0) + b.overtimeAmount;
 export const commissionOf = (b: Booking) => Math.round(jobValue(b) * b.commissionRate);
 export const balanceOf = (db: Pick<DB, "ledger">, workerId: string) => db.ledger.reduce((t, e) => t + (e.workerId === workerId ? e.amount : 0), 0);
 export const day = (d: string | number | Date) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Colombo" });
@@ -98,6 +98,15 @@ export function apply(source: DB, userId: string, action: string, args: Args, no
     b.paidAt = iso; entry(b.workerId, "cash_commission", commissionOf(b), `Commission on cash job ${b.code}`, b.id);
     if (balanceOf(db, b.workerId) >= OWE_LIMIT) note(b.workerId, "Pay your commission", "You cannot take new jobs until you pay.");
   };
+  const bank = (b: Booking) => {
+    if (b.timerFrom) b.workedSeconds += Math.max(0, Math.floor((now - Date.parse(b.timerFrom)) / 1000));
+    b.timerFrom = null;
+  };
+  const finishTime = (b: Booking) => {
+    bank(b);
+    const extra = overtime(b.workedSeconds, b.estimate);
+    b.overtimeHours = extra.hours; b.overtimeAmount = extra.amount;
+  };
   const money = (v: unknown) => { const n = Number(v); if (!(Number.isInteger(n) && n > 0 && n <= 10000000)) fail("Enter an amount in whole rupees"); return n; };
 
   switch (action) {
@@ -120,6 +129,7 @@ export function apply(source: DB, userId: string, action: string, args: Args, no
         status: "requested", createdAt: iso, appointmentAt: null, proposedAt: null, proposedBy: null, wasRescheduled: false,
         completedAt: null, cancelledAt: null, cancelledBy: null, cancelFee: 0, tip: 0, extraAmount: 0, extraReason: "", extraStatus: null,
         photos: ((args.photos as string[]) ?? []).slice(0, 4), donePhotos: [], paymentMethod: method as Booking["paymentMethod"], paidAt: null,
+        workStartedAt: null, timerFrom: null, workedSeconds: 0, overtimeHours: 0, overtimeAmount: 0,
       });
       note(w.userId, "New booking request", `${service.name} in ${a.city}`, id);
       break;
@@ -177,11 +187,33 @@ export function apply(source: DB, userId: string, action: string, args: Args, no
       note(b.customerId, "Your worker has arrived", me.name, b.id);
       break;
     }
+    case "start_work": {
+      const b = booking("worker", "arrived");
+      if (b.timerFrom) fail("The timer is already running");
+      note(b.customerId, b.workStartedAt ? "Work resumed" : "Work started", b.code, b.id);
+      b.timerFrom = iso; b.workStartedAt ??= iso; break;
+    }
+    case "pause_work": {
+      const b = booking("worker", "arrived");
+      if (!b.timerFrom) fail("The timer is not running");
+      bank(b); note(b.customerId, "Work paused", b.code, b.id); break;
+    }
+    case "demo_add_time": {
+      // Sample mode only, so extra time can be tried without waiting
+      const b = booking("worker", "arrived");
+      b.workedSeconds += 3600; break;
+    }
+    case "admin_waive_overtime": {
+      need("bookings");
+      const b = db.bookings.find((x) => x.id === args.booking_id && ["completed", "disputed"].includes(x.status) && !x.paidAt && x.overtimeAmount > 0) ?? fail("There is no unpaid extra time to remove");
+      b.overtimeHours = 0; b.overtimeAmount = 0;
+      [b.customerId, b.workerId].forEach((id) => note(id, "Extra time charge removed", b.code, b.id)); break;
+    }
     case "mark_completed": {
       const b = booking("worker", "arrived");
       if (b.extraStatus === "pending") fail("Wait for the customer to answer your price change");
-      b.status = "completed"; b.completedAt = iso;
-      note(b.customerId, "Job marked as completed", `Check the work and confirm ${b.code}`, b.id);
+      finishTime(b); b.status = "completed"; b.completedAt = iso;
+      note(b.customerId, "Job marked as completed", `Check the work and confirm ${b.code}${b.overtimeAmount ? `. Extra time: LKR ${b.overtimeAmount}` : ""}`, b.id);
       break;
     }
     case "confirm_completion": {
@@ -232,6 +264,7 @@ export function apply(source: DB, userId: string, action: string, args: Args, no
       const b = booking(undefined, "accepted", "scheduled", "on_the_way", "arrived", "completed", "confirmed");
       if (b.status === "confirmed" && now - Date.parse(b.completedAt!) > 48 * HOUR) fail("Problems can be reported for 48 hours after completion");
       db.complaints.unshift({ id: uid(), bookingId: b.id, userId: me.id, body: text(args.body, "Description", 1000, 10), status: "open", resolution: "", createdAt: iso });
+      if (b.status === "arrived") finishTime(b);
       b.status = "disputed"; db.locations = db.locations.filter((l) => l.bookingId !== b.id);
       note(other(b), "A problem was reported", `${b.code} is under review`, b.id);
       break;
@@ -323,7 +356,7 @@ export function apply(source: DB, userId: string, action: string, args: Args, no
       note(b.customerId, "Cash payment recorded", b.code, b.id); break;
     }
     case "demo_card_payment": {
-      // Sample mode only. Real payments are recorded by the PayHere server callback.
+      // Sample mode only. Real payments are recorded by the Stripe webhook.
       const b = booking("customer", "confirmed");
       if (b.paymentMethod !== "card" || b.paidAt) fail("This job is already paid");
       b.paidAt = iso; entry(b.workerId, "card_earning", -(jobValue(b) - commissionOf(b)), `Card job ${b.code}, after commission`, b.id);

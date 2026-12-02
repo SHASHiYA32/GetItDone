@@ -3,6 +3,15 @@ import type { Answers, Estimate, Service } from "./types.ts";
 
 export const TRAVEL_PER_KM = 60;
 export const COMMISSION = 0.1;
+export const FREE_SECONDS = 15 * 60;
+/** Most extra hours that can ever be charged on a job. */
+export const maxExtraHours = (estimated: number) => Math.max(4, Math.ceil(estimated));
+/** Each extra hour that is started counts, after 15 free minutes. Mirrors public.finish_time. */
+export function overtime(workedSeconds: number, estimate: Pick<Estimate, "hours" | "hourlyRate">) {
+  const over = workedSeconds - estimate.hours * 3600 - FREE_SECONDS;
+  const hours = estimate.hourlyRate ? Math.min(maxExtraHours(estimate.hours), Math.max(0, Math.ceil(over / 3600))) : 0;
+  return { hours, amount: hours * (estimate.hourlyRate ?? 0) };
+}
 
 export function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number) {
   const r = Math.PI / 180;
@@ -38,5 +47,5 @@ export function calcEstimate(service: Service, answers: Answers, km: number): Es
     { label: pct < 0 ? "Site discount" : "Complexity and grade", amount: adjust },
     { label: `Travel, ${km} km`, amount: travel },
   ].filter((l) => l.amount !== 0);
-  return { lines, total: lines.reduce((t, l) => t + l.amount, 0), hours: Math.ceil(minutes / 30) / 2, km };
+  return { lines, total: lines.reduce((t, l) => t + l.amount, 0), hours: Math.ceil(minutes / 30) / 2, km, hourlyRate: service.hourly };
 }

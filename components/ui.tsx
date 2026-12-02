@@ -44,16 +44,17 @@ export const Empty = ({ title, children }: { title: string; children?: ReactNode
 );
 
 /** The price slip: a ticket with a torn middle and the total on a black stub. */
-export function Slip({ estimate, extra, tip, fee }: { estimate: Estimate; extra?: { amount: number; reason: string } | null; tip?: number; fee?: number }) {
-  const lines = [...estimate.lines, ...(extra ? [{ label: `Approved change: ${extra.reason}`, amount: extra.amount }] : [])];
-  const total = estimate.total + (extra?.amount ?? 0);
+export function Slip({ estimate, extra, overtime, tip, fee }: { estimate: Estimate; extra?: { amount: number; reason: string } | null; overtime?: { hours: number; amount: number }; tip?: number; fee?: number }) {
+  const lines = [...estimate.lines, ...(extra ? [{ label: `Approved change: ${extra.reason}`, amount: extra.amount }] : []),
+    ...(overtime?.amount ? [{ label: `Extra time, ${overtime.hours} ${overtime.hours === 1 ? "hour" : "hours"}`, amount: overtime.amount }] : [])];
+  const total = estimate.total + (extra?.amount ?? 0) + (overtime?.amount ?? 0);
   return (
     <div className="slip">
       <dl>{lines.map((l) => <div key={l.label}><dt>{l.label}</dt><i /><dd>{money(l.amount)}</dd></div>)}
         {!!tip && <div><dt>Tip</dt><i /><dd>{money(tip)}</dd></div>}
         {!!fee && <div><dt>Cancellation fee</dt><i /><dd>{money(fee)}</dd></div>}
       </dl>
-      <div className="stub"><Logo size={34} /><span>{tip ? "Total with tip" : "Estimated total"}<small>about {estimate.hours} working {estimate.hours === 1 ? "hour" : "hours"}</small></span><strong>{money(total + (tip ?? 0))}</strong></div>
+      <div className="stub"><Logo size={34} /><span>{tip ? "Total with tip" : overtime?.amount ? "Total" : "Estimated total"}<small>about {estimate.hours} working {estimate.hours === 1 ? "hour" : "hours"}</small></span><strong>{money(total + (tip ?? 0))}</strong></div>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { distanceKm } from "@/lib/pricing.ts";
 import { DEMO, showError, useApp } from "@/lib/store.tsx";
 import type { Booking } from "@/lib/types.ts";
 import PaymentPanel from "./PaymentPanel.tsx";
+import WorkTimer, { OvertimeNote } from "./WorkTimer.tsx";
 import { Avatar, Empty, Head, Photos, Pill, Rating, Slide, Slip, Upload } from "./ui.tsx";
 
 const TrackMap = dynamic(() => import("./Map.tsx"), { ssr: false });
@@ -63,10 +64,11 @@ export default function BookingDetail({ id }: { id: string }) {
       {["accepted", "scheduled"].includes(b.status) && <Schedule b={b} />}
       {(b.status === "scheduled" || b.status === "on_the_way" || b.status === "arrived") && <Visit b={b} />}
 
-      {isWorker && b.status === "arrived" && <Slide label="Slide to mark completed" onDone={() => go("mark_completed", {}, "Job marked as completed")} />}
+      {b.status === "arrived" && <WorkTimer b={b} />}
       {isWorker && b.status === "completed" && <p className="banner">Waiting for the customer to confirm.</p>}
       {!isWorker && b.status === "completed" && (
         <section className="hero-card"><h2>Is the work finished?</h2><p>Confirm only after you have checked it.</p>
+          {b.overtimeAmount > 0 && <p>The total includes {money(b.overtimeAmount)} for {b.overtimeHours} extra {b.overtimeHours === 1 ? "hour" : "hours"}. If the time is wrong, report a problem below instead of confirming.</p>}
           <Slide label="Slide to confirm" onDone={() => go("confirm_completion", {}, "Completion confirmed")} /></section>
       )}
       {!isWorker && b.status === "confirmed" && !s.reviews.some((r) => r.bookingId === b.id) && <ReviewForm b={b} />}
@@ -91,7 +93,8 @@ export default function BookingDetail({ id }: { id: string }) {
         {b.notes && <p>{b.notes}</p>}
         {b.photos.length > 0 && <Photos paths={b.photos} />}
       </section>
-      <Slip estimate={b.estimate} extra={b.extraStatus === "approved" ? { amount: b.extraAmount, reason: b.extraReason } : null} tip={b.tip} fee={b.cancelFee} />
+      <Slip estimate={b.estimate} extra={b.extraStatus === "approved" ? { amount: b.extraAmount, reason: b.extraReason } : null} overtime={{ hours: b.overtimeHours, amount: b.overtimeAmount }} tip={b.tip} fee={b.cancelFee} />
+      {["requested", "accepted", "scheduled", "on_the_way"].includes(b.status) && <OvertimeNote estimate={b.estimate} />}
 
       {isWorker && ["accepted", "scheduled", "arrived"].includes(b.status) && !b.extraStatus && <ExtraForm b={b} />}
       {(["accepted", "scheduled", "on_the_way", "arrived", "completed"].includes(b.status) || (b.status === "confirmed" && now - Date.parse(b.completedAt!) < 48 * 3600e3)) && <Report b={b} />}

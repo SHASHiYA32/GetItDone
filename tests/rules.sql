@@ -67,8 +67,25 @@ select t_as(2); select mark_arrived(current_setting('t.b')::uuid);
 select request_extra(current_setting('t.b')::uuid, 1500, 'Needs a new breaker');
 select t_raises(format('select mark_completed(%L)', current_setting('t.b')), 'price change');
 select t_as(1); select respond_extra(current_setting('t.b')::uuid, true);
+select t_as(1); select t_raises(format('select start_work(%L)', current_setting('t.b')), 'cannot do this');
+select t_raises(format('select finish_time(%L)', current_setting('t.b')), 'permission denied');
+select t_raises(format('select bank_time(%L)', current_setting('t.b')), 'permission denied');
+select t_as(2); select start_work(current_setting('t.b')::uuid);
+select t_raises(format('select start_work(%L)', current_setting('t.b')), 'already running');
+select pause_work(current_setting('t.b')::uuid);
+select t_raises(format('select pause_work(%L)', current_setting('t.b')), 'not running');
+select start_work(current_setting('t.b')::uuid);
+-- pretend the job has run one hour past its estimate
+reset role; update bookings set timer_from = now() - make_interval(secs => (estimate->>'hours')::numeric * 3600 + 3600) where id = current_setting('t.b')::uuid; set role authenticated;
 select t_as(2); select mark_completed(current_setting('t.b')::uuid);
-select t_as(1); select confirm_completion(current_setting('t.b')::uuid);
+reset role; do $$ declare b bookings; begin select * into b from bookings where id = current_setting('t.b')::uuid;
+  assert b.overtime_hours = 1 and b.overtime_amount = 1500, format('overtime %s %s', b.overtime_hours, b.overtime_amount);
+  assert job_value(b) = (b.estimate->>'total')::int + 1500 + 1500; end $$; set role authenticated;
+select t_as(1); select t_raises(format('select admin_waive_overtime(%L)', current_setting('t.b')), 'staff role');
+-- support can remove the charge while unpaid; checked inside a rolled back transaction
+begin; select t_as(4, 'aal2'); select admin_waive_overtime(current_setting('t.b')::uuid);
+reset role; do $$ begin assert (select overtime_amount from bookings where id = current_setting('t.b')::uuid) = 0; end $$; rollback;
+set role authenticated; select t_as(1); select confirm_completion(current_setting('t.b')::uuid);
 select submit_review(current_setting('t.b')::uuid, 5, 'Great', 500);
 select t_raises(format('select submit_review(%L, 5)', current_setting('t.b')), 'already reviewed');
 
@@ -117,7 +134,16 @@ end $$;
 reset role; do $$ begin assert balance_of(t_id(2)) < 0, 'card earnings offset commission'; end $$;
 set role service_role;
 do $$ declare id_ uuid := (select id from pay); begin assert record_card_payment(id_, 'P1', 0, -3) = 'reversed'; end $$;
-reset role; do $$ begin assert balance_of(t_id(2)) > 0; end $$;
+do $$ declare id_ uuid := (select id from pay); begin
+  assert record_card_payment(id_, 'P1', 0, -3) = 'already recorded';
+  assert record_card_payment(id_, 'P2', 0, -3) = 'nothing to reverse', 'refunding a duplicate leaves the account alone';
+  assert record_card_payment(id_, 'P1', 0, 3) = 'restored';
+  assert record_card_payment(id_, 'P1', 0, 3) = 'already recorded';
+end $$;
+reset role; do $$ begin assert balance_of(t_id(2)) < 0, 'won dispute restores the earning';
+  assert (select paid_at from bookings where id = (select id from pay)) is not null; end $$;
+insert into ledger (worker_id, booking_id, kind, amount) select t_id(2), id, 'reversal', -(select sum(amount) from ledger where booking_id = pay.id) from pay;
+do $$ begin assert balance_of(t_id(2)) > 0; end $$;
 insert into ledger (worker_id, kind, amount) values (t_id(2), 'reversal', 6000);
 update bookings set paid_at = now() where id = (select id from pay);
 set role authenticated; select t_as(1);

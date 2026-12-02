@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import AddressForm from "@/components/AddressForm.tsx";
 import PaymentChoice from "@/components/PaymentChoice.tsx";
+import { OvertimeNote } from "@/components/WorkTimer.tsx";
 import { Avatar, Empty, Head, Rating, Slide, Slip, Upload } from "@/components/ui.tsx";
 import { money } from "@/lib/format.ts";
 import { calcEstimate, distanceKm } from "@/lib/pricing.ts";
@@ -85,6 +86,7 @@ export default function Book({ params }: { params: Promise<{ service: string }> 
       {step === 3 && chosen && address && <>
         <p className="banner">This is an estimate. If the actual work differs, the price changes only after you approve it.</p>
         <Slip estimate={chosen.e} />
+        <OvertimeNote estimate={chosen.e} />
         <PaymentChoice value={method} onChange={setMethod} />
         <p className="muted">Cancelling is free for one hour after booking. After that, if the worker has accepted, a LKR 50 fee applies.</p>
         <Slide label="Slide to book" onDone={async () => {

@@ -145,3 +145,4 @@ tr.detail { margin-top: -6px; } tr.detail td { display: block; text-align: left;
 @media print { .brand, .toolbar, .todo { display: none !important; } .topline > .mark { visibility: visible !important; display: inline-flex !important; } .earn { color: #000; background: #fff; } .columns i { background: #999 !important; } }
 @media (prefers-reduced-motion: reduce) { .scene *, .backdrop .photo { animation: none !important; } }
 @media (max-width: 899px) { .shell.focus .dock { display: none; } .shell.focus .page { padding-bottom: 32px; } }
+.timer { font: 700 40px/1.1 var(--display, inherit); font-variant-numeric: tabular-nums; text-align: center; }

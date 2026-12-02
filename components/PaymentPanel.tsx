@@ -1,14 +1,23 @@
 "use client";
 import { Banknote, CreditCard } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { commissionOf } from "@/lib/engine.ts";
 import { jobValue, money } from "@/lib/format.ts";
 import { DEMO, useApp } from "@/lib/store.tsx";
 import type { Booking } from "@/lib/types.ts";
 
 export default function PaymentPanel({ b }: { b: Booking }) {
-  const { state, act, payByCard } = useApp();
+  const { state, act, payByCard, checkPayment } = useApp();
   const [busy, setBusy] = useState(false);
+  const owing = state!.me!.role === "customer" && b.paymentMethod === "card" && b.status === "confirmed" && !b.paidAt;
+  // Coming back from Stripe: confirm the payment without waiting for the webhook
+  useEffect(() => {
+    if (DEMO || !owing) return;
+    let stop = false;
+    const timers = [0, 4000, 12000].map((ms) => setTimeout(async () => { if (!stop && await checkPayment(b.id)) stop = true; }, ms));
+    return () => { stop = true; timers.forEach(clearTimeout); };
+    // eslint-disable-next-line
+  }, [owing, b.id]);
   if (["cancelled", "declined"].includes(b.status)) return null;
   const worker = state!.me!.role === "worker", card = b.paymentMethod === "card";
   const total = money(jobValue(b)), cut = money(commissionOf(b)), done = b.status === "confirmed";
@@ -26,7 +35,7 @@ export default function PaymentPanel({ b }: { b: Booking }) {
         if (DEMO) await act("demo_card_payment", { booking_id: b.id }, "Test payment recorded"); else await payByCard(b.id);
         setBusy(false);
       }}>Pay {total}{DEMO ? " (test)" : ""}</button>}
-      {!worker && card && done && !b.paidAt && <small>{DEMO ? "Sample mode. No card is charged." : "You pay on PayHere's secure page. It can take a minute to show here. You can also pay the worker in cash."}</small>}
+      {!worker && card && done && !b.paidAt && <small>{DEMO ? "Sample mode. No card is charged." : "You pay on Stripe's secure page. It can take a minute to show here. You can also pay the worker in cash."}</small>}
       {worker && card && done && !b.paidAt && <details><summary>The customer paid me in cash</summary>
         <p>Use this only after you have the money. {cut} commission goes on your account.</p>
         <button className="btn wide" onClick={() => act("confirm_cash", { booking_id: b.id }, "Cash recorded")}>I received {total}</button></details>}

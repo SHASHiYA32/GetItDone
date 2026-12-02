@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apply, view } from "../lib/engine.ts";
+import { apply, jobValue, view } from "../lib/engine.ts";
+import { overtime } from "../lib/pricing.ts";
 import { sampleData } from "../lib/sample.ts";
 
 const now = Date.parse("2026-11-25T06:00:00Z");
@@ -33,4 +34,19 @@ test("only permitted staff can verify workers", () => {
   assert.throws(() => apply(db, "nimali", "admin_review_worker", { worker_id: "dinesh", status: "approved" }, now), /staff role/);
   assert.equal(apply(db, "verifier", "admin_review_worker", { worker_id: "dinesh", status: "approved" }, now).workers.find((w) => w.userId === "dinesh")!.status, "approved");
   assert.throws(() => apply(db, "verifier", "admin_set_staff", { email: "ashan@example.com", staff_role: "super" }, now), /staff role/);
+});
+test("extra hours are charged after 15 free minutes, capped, and added to the total", () => {
+  const e = { hours: 2, hourlyRate: 1500 };
+  const at = (minutes: number) => overtime(minutes * 60, e).hours;
+  assert.deepEqual([at(100), at(135), at(136), at(195), at(196), at(3000)], [0, 0, 1, 1, 2, 4]);
+  assert.equal(overtime(999999, { hours: 2 }).amount, 0, "older bookings without a rate are never charged");
+  const visit = db.bookings.find((x) => x.customerId === "nimali" && x.status === "scheduled")!;
+  let d = apply(db, "kasun", "start_trip", { booking_id: visit.id }, now);
+  d = apply(d, "kasun", "mark_arrived", { booking_id: visit.id }, now);
+  d = apply(d, "kasun", "start_work", { booking_id: visit.id }, now);
+  const hours = visit.estimate.hours + 1;
+  d = apply(d, "kasun", "mark_completed", { booking_id: visit.id }, now + hours * 3600e3);
+  const done = d.bookings.find((x) => x.id === visit.id)!;
+  assert.equal(done.overtimeAmount, visit.estimate.hourlyRate);
+  assert.equal(jobValue(done), visit.estimate.total + done.overtimeAmount);
 });

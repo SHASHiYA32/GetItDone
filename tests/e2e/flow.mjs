@@ -48,6 +48,7 @@ await as("Kasun"); await job(); await slide("Slide when you set off"); await sta
 await click("Simulate movement"); await page.getByText(/km away/).waitFor(); await page.waitForTimeout(1200);
 await as("Nimali"); await mine(); await page.locator(".pin.van").waitFor(); await shot("10-tracking");
 await as("Kasun"); await job(); await slide("Slide when you arrive"); await status("Arrived");
+await slide("Slide to start work"); await page.getByRole("timer").waitFor(); await shot("10a-timer");
 await slide("Slide to mark completed"); await status("Check the work");
 await as("Nimali"); await mine(); await slide("Slide to confirm"); await status("Completed");
 await click("Pay LKR 2,408 (test)"); await page.getByText("Paid by card").waitFor(); await shot("10b-paid");
